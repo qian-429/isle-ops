@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>孤岛行动 · ISLE OPS | 网页版战术竞技 Demo</title>
+  <meta name="description" content="孤岛行动 ISLE OPS：一个用 HTML、CSS、JavaScript 与 Three.js 制作的第一人称战术竞技 Demo。空降、搜刮、交火、活到最后。">
+  <meta name="theme-color" content="#05090a">
+  <meta property="og:title" content="孤岛行动 · ISLE OPS">
+  <meta property="og:description" content="网页版第一人称战术竞技 Demo：空降、搜刮、交火、活到最后。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://qian-429.github.io/isle-ops/">
+  <meta property="og:image" content="https://qian-429.github.io/isle-ops/assets/og-cover.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://qian-429.github.io/isle-ops/assets/og-cover.png">
+  <link rel="canonical" href="https://qian-429.github.io/isle-ops/">
+  <link rel="icon" href="assets/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="game-canvas" aria-label="孤岛行动游戏画面"></canvas>
+
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="blue-vignette" aria-hidden="true"></div>
+  <div id="damage-vignette" aria-hidden="true"></div>
+
+  <div id="hud" class="hidden">
+    <div id="hud-top-left" class="hud-top-left">
+      <div class="hud-stat"><span class="hud-label">ALIVE</span><strong id="alive-count">16</strong></div>
+      <div class="hud-stat"><span class="hud-label">KILLS</span><strong id="kill-count">0</strong></div>
+      <div class="hud-stat"><span class="hud-label">ZONE</span><strong id="zone-timer">00:30</strong></div>
+    </div>
+
+    <div id="hud-compass" aria-hidden="true">
+      <canvas id="compass" width="420" height="44"></canvas>
+    </div>
+
+    <div id="hud-minimap">
+      <canvas id="minimap" width="180" height="180"></canvas>
+      <span class="minimap-tag">SECTOR 07</span>
+    </div>
+
+    <div id="crosshair" aria-hidden="true">
+      <i class="ch-top"></i><i class="ch-right"></i><i class="ch-bottom"></i><i class="ch-left"></i><i class="ch-dot"></i>
+    </div>
+    <div id="hitmarker" aria-hidden="true"></div>
+
+    <div id="hud-bottom-left">
+      <div class="vitals">
+        <div class="vital">
+          <span class="hud-label">HEALTH</span>
+          <div class="bar"><i id="health-bar"></i></div>
+          <strong id="health-text">100</strong>
+        </div>
+        <div class="vital">
+          <span class="hud-label">ARMOR</span>
+          <div class="bar armor"><i id="armor-bar"></i></div>
+          <strong id="armor-text">0</strong>
+        </div>
+      </div>
+      <div class="medkit-line"><span class="hud-label">MEDKIT</span><strong id="medkit-count">1</strong><kbd>H</kbd></div>
+    </div>
+
+    <div id="hud-bottom-right">
+      <div class="weapon-line"><span class="hud-label">WEAPON</span><strong id="weapon-name">P92 手枪</strong></div>
+      <div class="ammo"><strong id="ammo-mag">12</strong><span>/</span><span id="ammo-reserve">48</span></div>
+      <div class="weapon-slots" id="weapon-slots">
+        <div class="slot" data-slot="1"><span>1</span><b>AR</b></div>
+        <div class="slot is-active" data-slot="2"><span>2</span><b>P92</b></div>
+        <div class="slot" data-slot="3"><span>3</span><b>S12</b></div>
+      </div>
+      <div id="reload-hint" class="reload-hint hidden">换弹中</div>
+    </div>
+
+    <div id="kill-feed" aria-live="polite"></div>
+    <div id="zone-warning" class="zone-warning hidden">你在安全区外</div>
+    <div id="loot-prompt" class="loot-prompt hidden"><kbd>E</kbd><span>拾取</span><strong id="loot-name">物资</strong></div>
+    <div id="drop-hint" class="drop-hint hidden"><span>空降中</span><i></i></div>
+  </div>
+
+  <div id="start-screen" class="overlay start">
+    <div class="start-panel">
+      <div class="start-topline"><span>WEB BATTLE ROYALE</span><i></i><span>DEMO 0.1</span></div>
+      <h1>孤岛行动</h1>
+      <div class="start-en">ISLE OPS</div>
+      <p class="start-tagline">空降。搜刮。交火。活到最后。</p>
+      <p class="start-desc">一个用 HTML、CSS、JavaScript 与 Three.js 写成的第一人称战术竞技 Demo。没有下载，没有安装，打开浏览器就能进入战场。</p>
+      <button id="start-button" class="btn btn-primary">开始空降 <span aria-hidden="true">→</span></button>
+
+      <div class="start-settings">
+        <label for="sensitivity">鼠标灵敏度</label>
+        <input id="sensitivity" type="range" min="0.3" max="2" step="0.05" value="1">
+        <output id="sensitivity-value">1.00</output>
+      </div>
+
+      <div class="controls-grid">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>移动</span></div>
+        <div><kbd>鼠标</kbd><span>视角</span></div>
+        <div><kbd>左键</kbd><span>射击</span></div>
+        <div><kbd>右键</kbd><span>瞄准</span></div>
+        <div><kbd>Shift</kbd><span>冲刺</span></div>
+        <div><kbd>Space</kbd><span>跳跃</span></div>
+        <div><kbd>C</kbd><span>蹲下</span></div>
+        <div><kbd>R</kbd><span>换弹</span></div>
+        <div><kbd>E</kbd><span>拾取</span></div>
+        <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>切枪</span></div>
+        <div><kbd>H</kbd><span>医疗包</span></div>
+        <div><kbd>Esc</kbd><span>暂停</span></div>
+      </div>
+      <div class="start-foot">建议使用桌面端 Chrome / Edge · 鼠标键盘操作 · 打开声音体验更佳</div>
+    </div>
+    <div class="start-side">
+      <div class="side-tag">SECTOR 07 / UNKNOWN ISLAND</div>
+      <div class="side-line"></div>
+      <p>“One island. Fifteen enemies.<br>No second chances.”</p>
+      <div class="side-meta"><span>15 BOTS</span><span>1 WINNER</span><span>0 RESPAWNS</span></div>
+    </div>
+  </div>
+
+  <div id="pause-screen" class="overlay pause hidden">
+    <div class="modal">
+      <div class="modal-kicker">PAUSED</div>
+      <h2>行动暂停</h2>
+      <p>点击继续，重新锁定鼠标。</p>
+      <div class="modal-actions">
+        <button id="resume-button" class="btn btn-primary">继续行动</button>
+        <button id="restart-button" class="btn btn-ghost">重新开始</button>
+      </div>
+      <div class="modal-help">按 <kbd>Esc</kbd> 可随时暂停。</div>
+    </div>
+  </div>
+
+  <div id="end-screen" class="overlay end hidden">
+    <div class="modal end-modal">
+      <div id="end-kicker" class="modal-kicker">MISSION COMPLETE</div>
+      <h2 id="end-title">最后生还者</h2>
+      <p id="end-subtitle">你活到了最后。</p>
+      <div class="end-stats">
+        <div><span>排名</span><strong id="end-placement">#1</strong></div>
+        <div><span>击杀</span><strong id="end-kills">0</strong></div>
+        <div><span>命中率</span><strong id="end-accuracy">0%</strong></div>
+        <div><span>存活时间</span><strong id="end-time">00:00</strong></div>
+      </div>
+      <div class="modal-actions">
+        <button id="again-button" class="btn btn-primary">再来一局</button>
+        <button id="end-title-button" class="btn btn-ghost">返回标题</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="webgl-error" class="overlay hidden">
+    <div class="modal">
+      <div class="modal-kicker">WEBGL REQUIRED</div>
+      <h2>无法启动 3D 渲染</h2>
+      <p>当前浏览器或设备没有可用的 WebGL。请使用较新版本的 Chrome、Edge 或 Firefox，并关闭“禁用硬件加速”。</p>
+    </div>
+  </div>
+
+  <div id="loading" class="overlay loading">
+    <div class="loading-inner">
+      <div class="loading-mark">島</div>
+      <div class="loading-text">正在生成岛屿</div>
+      <div class="loading-bar"><i></i></div>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

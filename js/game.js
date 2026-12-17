@@ -78,7 +78,8 @@
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
-  renderer.shadowMap.enabled = false;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   var scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x7f9187, 0.0034);
@@ -99,6 +100,10 @@
   var WORLD_RADIUS = 145;
   var ZONE_START_RADIUS = 150;
   var WATER_LEVEL = -1.8;
+  var ROAD_X = -10;
+  var ROAD_HALF = 5.2;
+  var ROAD_Z_MIN = -122;
+  var ROAD_Z_MAX = 122;
   var BOT_COUNT = 15;
   var GRAVITY = 22;
   var JUMP_VELOCITY = 6.4;
@@ -223,6 +228,8 @@
   var sensitivity = 1.0;
   var towerBeacon = null;
   var towerLight = null;
+  var sunLight = null;
+  var zoneGroundLine = null;
   var gunRoot = null;
   var flashSprite = null;
   var pistolGroup = null;
@@ -263,6 +270,7 @@
     roof: new THREE.MeshStandardMaterial({ color: 0x3c3d39, roughness: 0.92, metalness: 0.0 }),
     floor: new THREE.MeshStandardMaterial({ color: 0x5c5343, roughness: 1.0, metalness: 0.0 }),
     wood: new THREE.MeshStandardMaterial({ color: 0x6d4a2e, roughness: 0.92, metalness: 0.0 }),
+    path: new THREE.MeshStandardMaterial({ color: 0x7a7b6f, roughness: 1.0, metalness: 0.0 }),
     trunk: new THREE.MeshStandardMaterial({ color: 0x4b3424, roughness: 1.0, metalness: 0.0 }),
     leafA: new THREE.MeshStandardMaterial({ color: 0x2f4a2c, roughness: 1.0, metalness: 0.0 }),
     leafB: new THREE.MeshStandardMaterial({ color: 0x3d5a33, roughness: 1.0, metalness: 0.0 }),
@@ -310,6 +318,16 @@
     }
     return false;
   }
+  function isOnRoad(x, z, radius) {
+    return Math.abs(x - ROAD_X) < ROAD_HALF + radius && z > ROAD_Z_MIN - radius && z < ROAD_Z_MAX + radius;
+  }
+  function isOnHousePath(x, z, radius) {
+    for (var i = 0; i < HOUSE_DATA.length; i++) {
+      var h = HOUSE_DATA[i];
+      if (Math.abs(x - h.x) < 1.2 + radius && z > h.z + h.d / 2 - 0.5 && z < h.z + h.d / 2 + 6.5 + radius) return true;
+    }
+    return false;
+  }
   function addBoxCollider(x, z, w, d) {
     boxColliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
   }
@@ -343,6 +361,8 @@
       var x = Math.cos(a) * r;
       var z = Math.sin(a) * r;
       if (collides(x, z, radius)) continue;
+      if (isOnRoad(x, z, radius)) continue;
+      if (isOnHousePath(x, z, radius)) continue;
       if (avoidSpawns && nearSpawn(x, z, 5)) continue;
       if (isInsideHouse(x, z, 1.2)) continue;
       return { x: x, z: z };
@@ -353,6 +373,8 @@
     opts = opts || {};
     var mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     scene.add(mesh);
     if (opts.collider) addBoxCollider(x, z, w, d);
     if (opts.blocker) blockers.push(mesh);
@@ -450,6 +472,7 @@
       metalness: 0.0
     });
     var mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
     scene.add(mesh);
   }
 
@@ -488,6 +511,41 @@
     // loot positions inside the house
     lootSpots.push({ x: cx + 0.8, z: cz - 1.4 });
     lootSpots.push({ x: cx - 2.1, z: cz + 1.5 });
+
+    // a short concrete path from the south doorway
+    var path = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 6.0), MAT.path);
+    path.position.set(cx, 2.03, cz + d / 2 + 3.0);
+    path.receiveShadow = true;
+    scene.add(path);
+  }
+
+  function createRoad() {
+    var width = 10;
+    var length = ROAD_Z_MAX - ROAD_Z_MIN;
+    var geo = new THREE.PlaneGeometry(width, length, 4, 82);
+    geo.rotateX(-Math.PI / 2);
+    var pos = geo.attributes.position;
+    for (var i = 0; i < pos.count; i++) {
+      var x = pos.getX(i) + ROAD_X;
+      var z = pos.getZ(i);
+      var y = groundHeight(x, z) + 0.045;
+      pos.setXYZ(i, x, y, z);
+    }
+    geo.computeVertexNormals();
+    var roadMat = new THREE.MeshStandardMaterial({ color: 0x6b6f65, roughness: 1.0, metalness: 0.0 });
+    var road = new THREE.Mesh(geo, roadMat);
+    road.receiveShadow = true;
+    scene.add(road);
+
+    var dashMat = new THREE.MeshStandardMaterial({ color: 0xc7b56a, roughness: 0.9, metalness: 0.0 });
+    for (var z = ROAD_Z_MIN + 7; z < ROAD_Z_MAX - 7; z += 12) {
+      var y2 = groundHeight(ROAD_X, z) + 0.075;
+      var dash = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 4.0), dashMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(ROAD_X, y2, z);
+      dash.receiveShadow = true;
+      scene.add(dash);
+    }
   }
 
   function createCrate(x, z, size) {
@@ -506,14 +564,20 @@
 
     var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.3 * scale, 3 * scale, 6), MAT.trunk);
     trunk.position.y = 1.5 * scale;
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
     group.add(trunk);
 
     var leafA = new THREE.Mesh(new THREE.ConeGeometry(1.45 * scale, 3.2 * scale, 7), MAT.leafA);
     leafA.position.y = 4.05 * scale;
+    leafA.castShadow = true;
+    leafA.receiveShadow = true;
     group.add(leafA);
 
     var leafB = new THREE.Mesh(new THREE.ConeGeometry(0.95 * scale, 2.3 * scale, 7), MAT.leafB);
     leafB.position.y = 5.55 * scale;
+    leafB.castShadow = true;
+    leafB.receiveShadow = true;
     group.add(leafB);
 
     scene.add(group);
@@ -528,6 +592,8 @@
     mesh.scale.set(scale, scale * rand(0.55, 1.0), scale);
     mesh.position.set(x, groundHeight(x, z) + scale * 0.32, z);
     mesh.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     scene.add(mesh);
     blockers.push(mesh);
     addCircleCollider(x, z, scale * 0.78);
@@ -536,6 +602,8 @@
   function createTower() {
     var base = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.85, 0.8, 12), MAT.metal);
     base.position.set(0, 2.4, 0);
+    base.castShadow = true;
+    base.receiveShadow = true;
     scene.add(base);
     blockers.push(base);
     addCircleCollider(0, 0, 1.75);
@@ -546,6 +614,8 @@
         i % 2 === 0 ? MAT.red : MAT.white
       );
       seg.position.set(0, 4.4 + i * 3, 0);
+      seg.castShadow = true;
+      seg.receiveShadow = true;
       scene.add(seg);
     }
 
@@ -559,13 +629,13 @@
   }
 
   function createZoneVisual() {
-    var wallGeo = new THREE.CylinderGeometry(1, 1, 56, 96, 1, true);
+    var wallGeo = new THREE.CylinderGeometry(1, 1, 44, 96, 1, true);
     var mat = new THREE.MeshBasicMaterial({
       color: 0x2f8fff, transparent: true, opacity: 0.07,
       side: THREE.DoubleSide, depthWrite: false
     });
     zoneWall = new THREE.Mesh(wallGeo, mat);
-    zoneWall.position.y = 18;
+    zoneWall.position.y = 12;
     zoneWall.renderOrder = 2;
     scene.add(zoneWall);
 
@@ -574,9 +644,19 @@
       side: THREE.DoubleSide, depthWrite: false, wireframe: true
     });
     zoneWallWire = new THREE.Mesh(wallGeo.clone(), wireMat);
-    zoneWallWire.position.y = 18;
+    zoneWallWire.position.y = 12;
     zoneWallWire.renderOrder = 2;
     scene.add(zoneWallWire);
+
+    var lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(128 * 3), 3));
+    var lineMat = new THREE.LineBasicMaterial({
+      color: 0x80e5ff, transparent: true, opacity: 0.9, depthWrite: false
+    });
+    zoneGroundLine = new THREE.LineLoop(lineGeo, lineMat);
+    zoneGroundLine.frustumCulled = false;
+    zoneGroundLine.visible = false;
+    scene.add(zoneGroundLine);
 
     updateZoneVisual();
     zoneWall.visible = false;
@@ -585,10 +665,21 @@
 
   function updateZoneVisual() {
     if (!zoneWall || !zoneWallWire) return;
-    zoneWall.position.set(zone.center.x, 18, zone.center.z);
+    zoneWall.position.set(zone.center.x, 12, zone.center.z);
     zoneWall.scale.set(zone.radius, 1, zone.radius);
-    zoneWallWire.position.set(zone.center.x, 18, zone.center.z);
+    zoneWallWire.position.set(zone.center.x, 12, zone.center.z);
     zoneWallWire.scale.set(zone.radius, 1, zone.radius);
+
+    if (zoneGroundLine) {
+      var pos = zoneGroundLine.geometry.attributes.position;
+      for (var i = 0; i < 128; i++) {
+        var angle = i / 128 * Math.PI * 2;
+        var x = zone.center.x + Math.cos(angle) * zone.radius;
+        var z = zone.center.z + Math.sin(angle) * zone.radius;
+        pos.setXYZ(i, x, groundHeight(x, z) + 0.18, z);
+      }
+      pos.needsUpdate = true;
+    }
   }
 
   // ---------- gun view model ----------
@@ -704,6 +795,7 @@
     });
     var crate = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.35, 0.65), crateMat);
     crate.position.y = 0.2;
+    crate.castShadow = true;
     group.add(crate);
 
     var beamMat = new THREE.MeshBasicMaterial({
@@ -796,38 +888,47 @@
 
     var body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.32), MAT.botBody);
     body.position.y = 1.15;
+    body.castShadow = true;
     group.add(body);
 
     var head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), MAT.botHead);
     head.position.y = 1.65;
+    head.castShadow = true;
     group.add(head);
 
     var helmet = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.34), MAT.botHelmet);
     helmet.position.y = 1.82;
+    helmet.castShadow = true;
     group.add(helmet);
 
     var legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 0.2), MAT.botLeg);
     legL.position.set(-0.16, 0.45, 0);
+    legL.castShadow = true;
     group.add(legL);
 
     var legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.7, 0.2), MAT.botLeg);
     legR.position.set(0.16, 0.45, 0);
+    legR.castShadow = true;
     group.add(legR);
 
     var armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.16), MAT.botDark);
     armL.position.set(-0.4, 1.15, 0.04);
+    armL.castShadow = true;
     group.add(armL);
 
     var armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.16), MAT.botDark);
     armR.position.set(0.4, 1.15, 0.04);
+    armR.castShadow = true;
     group.add(armR);
 
     var gun = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.52), MAT.botGun);
     gun.position.set(0.26, 1.2, 0.35);
+    gun.castShadow = true;
     group.add(gun);
 
     var backpack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.45, 0.18), MAT.botDark);
     backpack.position.set(0, 1.18, -0.24);
+    backpack.castShadow = true;
     group.add(backpack);
 
     var shadow = new THREE.Mesh(
@@ -855,7 +956,7 @@
       group: group, hitbox: hitbox, bar: bar,
       legL: legL, legR: legR,
       speed: rand(2.25, 3.05),
-      nextLOS: 0, los: false, nextShot: rand(1.0, 2.8),
+      nextLOS: 0, los: false, nextShot: rand(1.0, 2.8), nextMelee: rand(0.6, 1.6),
       nextWander: 0, wanderTarget: null, state: "wander",
       strafeDir: Math.random() < 0.5 ? 1 : -1
     };
@@ -978,7 +1079,12 @@
           targetZ = bot.z + Math.cos(ang) * 5;
         }
         moving = true;
-        if (bot.los && dist < 48 && now > bot.nextShot) {
+        if (bot.los && dist < 2.6) {
+          if (now > bot.nextMelee) {
+            applyPlayerDamage(rand(5, 9));
+            bot.nextMelee = now + rand(1.0, 1.6);
+          }
+        } else if (bot.los && dist < 48 && now > bot.nextShot) {
           shootBot(bot, dist);
         }
         if (Math.random() < 0.008) bot.strafeDir = -bot.strafeDir;
@@ -1406,6 +1512,13 @@
         best = loot;
       }
     }
+    if (best && best.type === "ammo" && bestD < 1.9) {
+      collectLoot(best);
+      lootPromptTarget = null;
+      lootPrompt.classList.add("hidden");
+      return;
+    }
+
     lootPromptTarget = best;
     if (best) {
       lootName.textContent = LOOT_INFO[best.type].name;
@@ -1419,6 +1532,11 @@
     if (state !== "playing" || isDropping) return;
     updateLootPrompt();
     var loot = lootPromptTarget;
+    if (!loot) return;
+    collectLoot(loot);
+  }
+
+  function collectLoot(loot) {
     if (!loot) return;
     var type = loot.type;
 
@@ -1450,6 +1568,10 @@
       addFeed("装备 <strong>防弹衣</strong>：+50 护甲", "is-kill");
     }
 
+    if (lootPromptTarget === loot) {
+      lootPromptTarget = null;
+      lootPrompt.classList.add("hidden");
+    }
     removeLoot(loot);
     playPickup();
     updateHUD();
@@ -1891,9 +2013,19 @@
   function initWorld() {
     var hemi = new THREE.HemisphereLight(0xb8d3d8, 0x4b3b2b, 0.65);
     scene.add(hemi);
-    var sun = new THREE.DirectionalLight(0xffd09a, 1.0);
-    sun.position.set(80, 120, 40);
-    scene.add(sun);
+    sunLight = new THREE.DirectionalLight(0xffd09a, 1.0);
+    sunLight.position.set(80, 120, 40);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.left = -55;
+    sunLight.shadow.camera.right = 55;
+    sunLight.shadow.camera.top = 55;
+    sunLight.shadow.camera.bottom = -55;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 260;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+    scene.add(sunLight.target);
     var ambient = new THREE.AmbientLight(0x56615c, 0.17);
     scene.add(ambient);
 
@@ -1903,6 +2035,7 @@
 
     HOUSE_DATA.forEach(function (h) { createHouse(h.x, h.z, h.w, h.d); });
     createTower();
+    createRoad();
 
     // crates around the island
     for (var c = 0; c < 26; c++) {
@@ -2036,6 +2169,7 @@
     dropTimer = DEBUG ? 0 : 3.0;
     zoneWall.visible = true;
     zoneWallWire.visible = true;
+    if (zoneGroundLine) zoneGroundLine.visible = true;
 
     state = "playing";
     startScreen.classList.add("hidden");
@@ -2072,6 +2206,7 @@
     gunRoot.visible = false;
     if (zoneWall) zoneWall.visible = false;
     if (zoneWallWire) zoneWallWire.visible = false;
+    if (zoneGroundLine) zoneGroundLine.visible = false;
     hud.classList.add("hidden");
     endScreen.classList.add("hidden");
     pauseScreen.classList.add("hidden");
@@ -2276,6 +2411,13 @@
       var pulse = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 3.2);
       towerBeacon.material.color.setRGB(1, 0.18 + 0.18 * pulse, 0.32);
       towerLight.intensity = 0.35 + 0.55 * pulse;
+    }
+    if (sunLight) {
+      var tx = state === "menu" ? 0 : player.x;
+      var tz = state === "menu" ? 0 : player.z;
+      sunLight.position.set(tx + 80, 120, tz + 40);
+      sunLight.target.position.set(tx, 0, tz);
+      sunLight.target.updateMatrixWorld();
     }
     renderer.render(scene, camera);
   }
